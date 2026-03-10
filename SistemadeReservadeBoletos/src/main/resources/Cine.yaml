@@ -1,0 +1,130 @@
+openapi: 3.0.3
+info:
+  title: API de Sistema de Reserva de Boletos de Cine
+  description: API sincronizada con el esquema de base de datos 'cine' y lógica de bloqueo optimista.
+  version: 1.0.2
+
+paths:
+  /pelicula:
+    get:
+      summary: Listar películas
+      responses:
+        '200':
+          description: Lista de películas (Tabla Pelicula).
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Pelicula'
+
+  /horarios/{idPelicula}:
+    get:
+      summary: Consultar funciones por película
+      parameters:
+        - name: idPelicula
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Horarios y disponibilidad de la película seleccionada.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Funcion'
+
+  /reserva/reserve:
+    post:
+      summary: Crear Reserva y Bloquear Butacas
+      description: Inserta en 'Reserva' y 'Reserva_Butaca'. El índice UNIQUE evita colisiones.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReservaRequest'
+      responses:
+        '201':
+          description: Reserva creada con éxito.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Reserva'
+        '409':
+          description: Conflicto - Una de las butacas ya está reservada para esa función.
+
+  /reserva/pago:
+    post:
+      summary: Registrar Pago de Reserva
+      description: Inserta en la tabla 'Pago' y permite definir el método en ejecución.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PagoRequest'
+      responses:
+        '200':
+          description: Pago registrado correctamente.
+        '404':
+          description: La reserva no existe.
+
+components:
+  schemas:
+    Pelicula:
+      type: object
+      properties:
+        idPelicula: { type: integer }
+        Titulo: { type: string }
+        DuracionMinutos: { type: integer }
+        Sinopsis: { type: string }
+
+    Funcion:
+      type: object
+      properties:
+        idFuncion: { type: integer }
+        idSala: { type: integer }
+        HoraInicio: { type: string, format: date-time }
+        HoraFin: { type: string, format: date-time }
+        butacasDisponibles:
+          type: array
+          items:
+            $ref: '#/components/schemas/Butaca'
+
+    Butaca:
+      type: object
+      properties:
+        idButaca: { type: integer }
+        Fila: { type: string }
+        Numero: { type: integer }
+
+    Reserva:
+      type: object
+      properties:
+        idReserva: { type: integer }
+        idUsuario: { type: integer }
+        idFuncion: { type: integer }
+        Estado: { type: string, enum: [PENDIENTE, CONFIRMADA, EXPIRADA] }
+        Version: { type: integer, description: "Control de concurrencia SQL" }
+
+    ReservaRequest:
+      type: object
+      required: [idUsuario, idFuncion, idButacas]
+      properties:
+        idUsuario: { type: integer }
+        idFuncion: { type: integer }
+        idButacas:
+          type: array
+          items: { type: integer }
+
+    PagoRequest:
+      type: object
+      required: [idReserva, MontoTotal, MetodoPago]
+      properties:
+        idReserva: { type: integer }
+        MontoTotal: { type: number, format: decimal }
+        MetodoPago: { type: string, example: "CREDIT_CARD" }
